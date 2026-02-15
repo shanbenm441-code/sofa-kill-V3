@@ -1,0 +1,179 @@
+local redzlib = loadstring(game:HttpGet("https://raw.githubusercontent.com/minhdepzai-v/LibraryRobloc/refs/heads/main/RedzLibrary.lua"))()
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local Window = redzlib:MakeWindow({
+  Title = "sofakill", 
+  SubTitle = "V31 - Vertical 360",
+  SaveFolder = "sofakill_v31_vertical.lua"
+})
+
+local Tab1 = Window:MakeTab({"Main", "cherry"})
+local isActive = false
+local targetPlayer = nil
+local player = game.Players.LocalPlayer
+local isGettingCouch = false
+local verticalAngle = 0 -- 垂直回転用の角度
+
+-- 自分が座るのを禁止
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        local char = player.Character
+        local hum = char and char:FindFirstChild("Humanoid")
+        if hum and hum.Sit then
+            hum.Sit = false
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+-- プレイヤーリスト更新
+local function updatePlayerList()
+    local names = {}
+    for _, p in pairs(game.Players:GetPlayers()) do
+        if p ~= player then table.insert(names, p.Name) end
+    end
+    if _G.TargetDropdown then _G.TargetDropdown:Set(names) end
+    return names
+end
+game.Players.PlayerAdded:Connect(updatePlayerList)
+game.Players.PlayerRemoving:Connect(updatePlayerList)
+
+-- Couch取得ロジック
+local function checkAndEquipCouch()
+    local char = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+    if not char then return end
+    local couch = char:FindFirstChild("Couch") or backpack:FindFirstChild("Couch")
+    if couch then
+        isGettingCouch = false
+        if couch.Parent == backpack then char.Humanoid:EquipTool(couch) end
+        return true
+    else
+        if not isGettingCouch then
+            isGettingCouch = true
+            task.spawn(function()
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    hrp.CFrame = CFrame.new(-82.17, 19.70, -130.69)
+                    while isGettingCouch do
+                        local found = char:FindFirstChild("Couch") or backpack:FindFirstChild("Couch")
+                        if found then isGettingCouch = false break end
+                        if char:FindFirstChild("Humanoid") then char.Humanoid.Jump = true end
+                        task.wait(1)
+                    end
+                end
+            end)
+        end
+        return false
+    end
+end
+
+-- 物理切断
+local function ultimatePurge()
+    local char = player.Character
+    if not char then return end
+    for _, v in pairs(char:GetDescendants()) do
+        if v:IsA("Weld") or v:IsA("WeldConstraint") or v:IsA("SeatWeld") then v:Destroy() end
+    end
+    local hum = char:FindFirstChild("Humanoid")
+    if hum then hum:UnequipTools() end
+    for _, v in pairs(char:GetDescendants()) do
+        if v:IsA("Seat") or v:IsA("VehicleSeat") then
+            v.Disabled = true task.wait(0.05) v.Disabled = false
+        end
+    end
+end
+
+-- 奈落実行
+local function safetyAbyss()
+    isActive = false 
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    local originalCF = hrp.CFrame
+    local safeY = workspace.FallenPartsDestroyHeight + 50
+    local targetCF = CFrame.new(originalCF.Position.X, safeY, originalCF.Position.Z)
+    
+    local info = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local tween = TweenService:Create(hrp, info, {CFrame = targetCF})
+    tween:Play()
+    tween.Completed:Wait()
+    
+    hrp.Anchored = true
+    task.wait(0.4)
+    ultimatePurge()
+    task.wait(2.5)
+    
+    hrp.Anchored = false
+    TweenService:Create(hrp, TweenInfo.new(0.5), {CFrame = originalCF}):Play()
+    isActive = true
+end
+
+-- 【縦360度回転！】追尾ループ
+task.spawn(function()
+    while true do
+        RunService.Heartbeat:Wait() -- 物理同期で滑らかに
+        if isActive and targetPlayer and targetPlayer.Character then
+            if checkAndEquipCouch() then
+                local char = player.Character
+                local myHrp = char and char:FindFirstChild("HumanoidRootPart")
+                local tHrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+                
+                if myHrp and tHrp then
+                    -- 回転速度の調整 (15度ずつ加算)
+                    verticalAngle = verticalAngle + 15
+                    
+                    -- 縦の円軌道を計算 (半径3.5スタッド)
+                    -- Y座標が上下し、Z座標が前後することで縦に回る
+                    local rad = math.rad(verticalAngle)
+                    local yOffset = math.sin(rad) * 4.5 -- 上下の幅
+                    local zOffset = math.cos(rad) * 4.5 -- 前後の幅
+                    
+                    -- 相手の座標をベースに、縦回転のオフセットを適用
+                    -- CFrame.Angles(rad, 0, 0) で自分自身も縦に回転させる
+                    local targetPos = tHrp.CFrame * CFrame.new(0, yOffset, zOffset)
+                    local finalCF = targetPos * CFrame.Angles(rad + math.rad(90), 0, 0)
+                    
+                    -- Tweenで瞬時に移動
+                    local followTw = TweenService:Create(myHrp, TweenInfo.new(0.04, Enum.EasingStyle.Linear), {CFrame = finalCF})
+                    followTw:Play()
+                    
+                    -- 座席検知
+                    for _, v in pairs(char:GetDescendants()) do
+                        if (v:IsA("Seat") or v:IsA("VehicleSeat")) and v.Occupant then
+                            if v.Occupant.Parent ~= char then
+                                followTw:Cancel()
+                                safetyAbyss()
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- GUI
+_G.TargetDropdown = Tab1:AddDropdown({
+  Name = "ターゲット選択",
+  Options = updatePlayerList(),
+  Default = "",
+  Callback = function(Value)
+      targetPlayer = game.Players:FindFirstChild(Value)
+  end
+})
+
+Tab1:AddToggle({
+    Name = "sofakill 始動 (縦回転)",
+    Default = false,
+    Callback = function(v) 
+        isActive = v 
+        if v then checkAndEquipCouch() end
+    end
+})
+
+Window:SelectTab(Tab1)
